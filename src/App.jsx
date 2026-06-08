@@ -161,6 +161,7 @@ export default function App() {
                   type="checkbox"
                   checked={customMode}
                   onChange={(e) => setCustomMode(e.target.checked)}
+                  aria-label="Custom rubric"
                 />
                 Custom rubric
               </label>
@@ -172,6 +173,7 @@ export default function App() {
                 <input
                   value={customRubric}
                   onChange={(e) => setCustomRubric(e.target.value)}
+                  placeholder="Tone, Flow, Grammar (comma separated)"
                 />
               </label>
             )}
