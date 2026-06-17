@@ -1,30 +1,4 @@
-import { JUDGES } from "../data/judges.js";
-
-const MODEL = "gemini-1.5-flash";
-
-function getApiKey() {
-  const key = import.meta.env.VITE_GEMINI_API_KEY;
-  if (!key) {
-    throw new Error(
-      "Missing VITE_GEMINI_API_KEY. Copy .env.example to .env and add your Gemini API key.",
-    );
-  }
-  return key;
-}
-
-function buildUserPrompt({ text, criteria, rubricLabel }) {
-  return [
-    `Rubric preset: ${rubricLabel}`,
-    `Criteria (score each 1-10): ${criteria.join(", ")}`,
-    "",
-    "Return JSON array ONLY:",
-    '[{"criterion":"Name","score":7,"justification":"..."}]',
-    "Include every criterion exactly once.",
-    "",
-    "===== AI OUTPUT TO EVALUATE =====",
-    text,
-  ].join("\n");
-}
+import { apiUrl, getGeminiAuthHeaders } from "../lib/geminiCapability.js";
 
 export function extractJsonArray(text) {
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -41,44 +15,23 @@ export function extractJsonArray(text) {
   }));
 }
 
-export async function callJudge(judge, { text, criteria, rubricLabel }) {
-  const apiKey = getApiKey();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${apiKey}`;
-  const body = {
-    systemInstruction: { parts: [{ text: judge.system }] },
-    contents: [
-      {
-        role: "user",
-        parts: [{ text: buildUserPrompt({ text, criteria, rubricLabel }) }],
-      },
-    ],
-    generationConfig: {
-      temperature: 0.4,
-      maxOutputTokens: 2048,
-      responseMimeType: "application/json",
-    },
-  };
-
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini ${res.status}: ${errText.slice(0, 200)}`);
+export async function evaluateWithAllJudges({ text, criteria, rubricLabel }) {
+  const headers = await getGeminiAuthHeaders();
+  if (!headers) {
+    throw new Error(
+      "Connect a Gemini API key (Connect Gemini button) or sign in with trusted-user access.",
+    );
   }
 
-  const data = await res.json();
-  const reply =
-    data.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "";
-  const scores = extractJsonArray(reply);
-  return { judgeId: judge.id, judgeName: judge.name, color: judge.color, scores, raw: reply };
-}
+  const res = await fetch(apiUrl("/evaluate"), {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ text, criteria, rubricLabel }),
+  });
 
-export async function evaluateWithAllJudges({ text, criteria, rubricLabel }) {
-  return Promise.all(
-    JUDGES.map((judge) => callJudge(judge, { text, criteria, rubricLabel })),
-  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.hint || data.detail || data.error || `Request failed (${res.status})`);
+  }
+  return data.results;
 }

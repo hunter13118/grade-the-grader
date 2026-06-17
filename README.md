@@ -7,7 +7,7 @@ Multi-judge AI output evaluation — four parallel Gemini Flash personas score p
 ## Stack
 
 - React + Vite (SPA)
-- Gemini 1.5 Flash (4 parallel `Promise.all` calls)
+- Gemini 2.5 Flash (4 parallel `Promise.all` calls)
 - Recharts (radar + matrix context)
 - localStorage (saved sessions)
 

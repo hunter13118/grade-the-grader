@@ -1,4 +1,12 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect, useCallback } from "react";
+import { useAuth, useUser } from "@clerk/clerk-react";
+import { AuthGate } from "./lib/portfolioAuth.jsx";
+import {
+  configureGeminiCapability,
+  geminiCapabilityMode,
+  isTrustedClerkUser,
+} from "./lib/geminiCapability.js";
+import GeminiKeyModal from "./lib/GeminiKeyModal.jsx";
 import { PRESET_RUBRICS, parseCustomRubric } from "./data/rubrics";
 import { evaluateWithAllJudges } from "./services/gemini";
 import { buildAnalysis, buildExportPayload } from "./utils/analysis";
@@ -14,6 +22,44 @@ Time complexity is O(n^2) which is acceptable in most real-world cases. Error ha
 but the code is easy to read.`;
 
 export default function App() {
+  return (
+    <AuthGate
+      title="Grade the Grader"
+      tagline="Multi-judge rubric scoring — sign in, then use your Gemini key or trusted server access."
+    >
+      <GraderWorkspace />
+    </AuthGate>
+  );
+}
+
+function GraderWorkspace() {
+  const { user } = useUser();
+  const { getToken } = useAuth();
+  const trusted = isTrustedClerkUser(user);
+  const [keyModal, setKeyModal] = useState(false);
+  const [capTick, setCapTick] = useState(0);
+
+  const syncCapability = useCallback(() => {
+    configureGeminiCapability({
+      isTrusted: () => trusted,
+      getToken: async () => {
+        try {
+          return (await getToken({ template: "portfolio" })) || (await getToken());
+        } catch {
+          return getToken();
+        }
+      },
+    });
+    setCapTick((n) => n + 1);
+  }, [trusted, getToken]);
+
+  useEffect(() => {
+    syncCapability();
+  }, [syncCapability]);
+
+  const geminiMode = geminiCapabilityMode();
+  void capTick;
+
   const [text, setText] = useState("");
   const [presetId, setPresetId] = useState("code_quality");
   const [customMode, setCustomMode] = useState(false);
@@ -105,6 +151,7 @@ export default function App() {
   }
 
   return (
+    <>
     <div className="app">
       <header className="hero">
         <div>
@@ -116,6 +163,12 @@ export default function App() {
           </p>
         </div>
         <div className="hero-actions">
+          <span className="cap-badge" title="Gemini access mode">
+            {geminiMode === "operator" ? "Trusted server key" : geminiMode === "byok" ? "BYOK" : "Needs Gemini key"}
+          </span>
+          <button type="button" className="secondary" onClick={() => setKeyModal(true)}>
+            Connect Gemini
+          </button>
           <button type="button" className="secondary" onClick={() => setText(SAMPLE_TEXT)}>
             Load sample
           </button>
@@ -214,9 +267,15 @@ export default function App() {
       </div>
 
       <footer className="foot">
-        Built with War Council as dev tooling — not a runtime dependency. Judges call Gemini Flash
-        directly from the browser.
+        Judges call Gemini via the portfolio edge proxy — BYOK for guests, server key for trusted users.
       </footer>
     </div>
+    <GeminiKeyModal
+      open={keyModal}
+      onClose={() => setKeyModal(false)}
+      onSaved={syncCapability}
+      isTrusted={trusted}
+    />
+    </>
   );
 }
